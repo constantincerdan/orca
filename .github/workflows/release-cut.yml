@@ -1928,15 +1928,39 @@ jobs:
           retry_wait_seconds: 15
           command: pnpm install --frozen-lockfile --ignore-scripts
 
+      # Why timeout + one retry: download-artifact only aborts after 30s of zero bytes, so a
+      # degraded blob connection can trickle for hours under the 6h job cap. Retries overwrite in place.
       - name: Download staged Windows x64 inner binaries
+        id: download-inner-x64
         if: steps.rerun-gate.outputs.run_signing == 'true'
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: orca-windows-inner-stage-${{ needs.cut.outputs.tag }}-x64
+          path: inner-in/x64
+
+      - name: Retry staged Windows x64 inner binaries download
+        if: steps.rerun-gate.outputs.run_signing == 'true' && steps.download-inner-x64.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/download-artifact@v8
         with:
           name: orca-windows-inner-stage-${{ needs.cut.outputs.tag }}-x64
           path: inner-in/x64
 
       - name: Download staged Windows ARM64 inner binaries
+        id: download-inner-arm64
         if: steps.rerun-gate.outputs.run_signing == 'true'
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: orca-windows-inner-stage-${{ needs.cut.outputs.tag }}-arm64
+          path: inner-in/arm64
+
+      - name: Retry staged Windows ARM64 inner binaries download
+        if: steps.rerun-gate.outputs.run_signing == 'true' && steps.download-inner-arm64.outcome != 'success'
+        timeout-minutes: 5
         uses: actions/download-artifact@v8
         with:
           name: orca-windows-inner-stage-${{ needs.cut.outputs.tag }}-arm64
@@ -2126,8 +2150,21 @@ jobs:
           Expand-Archive -Path signed-inner.zip -DestinationPath signed-inner -Force
 
       # Why path: dist + merge-multiple: upload-artifact strips the shared dist/ prefix from dist/win*-unpacked/** and dist/latest*.yml; pattern downloads x64 and ARM64 in parallel.
+      # Why retry: inner signing is already approved here and reruns refuse to resubmit, so a stall must not fail the job.
       - name: Download unpacked Windows apps (x64 + ARM64)
+        id: download-unpacked
         if: steps.rerun-gate.outputs.run_signing == 'true' && steps.download-signed-inner.outcome == 'success'
+        timeout-minutes: 15
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          pattern: orca-windows-unpacked-${{ needs.cut.outputs.tag }}-*
+          path: dist
+          merge-multiple: true
+
+      - name: Retry unpacked Windows apps download (x64 + ARM64)
+        if: steps.rerun-gate.outputs.run_signing == 'true' && steps.download-signed-inner.outcome == 'success' && steps.download-unpacked.outcome != 'success'
+        timeout-minutes: 15
         uses: actions/download-artifact@v8
         with:
           pattern: orca-windows-unpacked-${{ needs.cut.outputs.tag }}-*
